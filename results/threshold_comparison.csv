@@ -1,0 +1,28 @@
+﻿case_id,desc,variant,variant_name,acc,iou,precision,recall,dice_f1,tp,fp,fn
+01_bien_bao_do,Biển báo đỏ (nhiễu 1.5%),strict,Ngưỡng hẹp (Strict),97.3384,70.0025,99.9354,70.0342,82.3547,13913,9,5953
+01_bien_bao_do,Biển báo đỏ (nhiễu 1.5%),standard,Ngưỡng chuẩn,99.9835,99.8139,99.9396,99.8742,99.9068,19841,12,25
+01_bien_bao_do,Biển báo đỏ (nhiễu 1.5%),wide,Ngưỡng rộng (Wide),86.1808,39.0602,39.0794,99.8742,56.1774,19841,30930,25
+02_qua_tao_do,Quả táo đỏ trên nền gỗ,strict,Ngưỡng hẹp (Strict),99.3411,93.4889,100.0,93.4889,96.6349,21193,0,1476
+02_qua_tao_do,Quả táo đỏ trên nền gỗ,standard,Ngưỡng chuẩn,99.9656,99.6603,100.0,99.6603,99.8299,22592,0,77
+02_qua_tao_do,Quả táo đỏ trên nền gỗ,wide,Ngưỡng rộng (Wide),52.4808,17.5544,17.5551,99.9779,29.866,22664,106438,5
+03_la_cay_xanh,Lá cây xanh trên nền đất,strict,Ngưỡng hẹp (Strict),96.9701,76.4447,100.0,76.4447,86.65,22026,0,6787
+03_la_cay_xanh,Lá cây xanh trên nền đất,standard,Ngưỡng chuẩn,99.9929,99.9445,100.0,99.9445,99.9722,28797,0,16
+03_la_cay_xanh,Lá cây xanh trên nền đất,wide,Ngưỡng rộng (Wide),94.4844,69.9772,70.0044,99.9445,82.3371,28797,12339,16
+04_bien_chi_dan_xanh_duong,Biển chỉ dẫn xanh dương,strict,Ngưỡng hẹp (Strict),93.7415,56.9956,99.9301,57.0184,72.6079,18580,13,14006
+04_bien_chi_dan_xanh_duong,Biển chỉ dẫn xanh dương,standard,Ngưỡng chuẩn,99.9732,99.816,99.9417,99.8742,99.9079,32545,19,41
+04_bien_chi_dan_xanh_duong,Biển chỉ dẫn xanh dương,wide,Ngưỡng rộng (Wide),48.1312,21.9002,21.901,99.9816,35.9313,32580,116180,6
+05_bong_vang_nhieu,Bóng vàng (nhiễu dày 3.0%),strict,Ngưỡng hẹp (Strict),97.4933,73.3899,100.0,73.3899,84.653,15486,0,5615
+05_bong_vang_nhieu,Bóng vàng (nhiễu dày 3.0%),standard,Ngưỡng chuẩn,99.9875,99.8673,100.0,99.8673,99.9336,21073,0,28
+05_bong_vang_nhieu,Bóng vàng (nhiễu dày 3.0%),wide,Ngưỡng rộng (Wide),95.9446,69.8776,69.9426,99.8673,82.2682,21073,9056,28
+06_da_doi_tuong_red,Đa đối tượng - Tách Đỏ,strict,Ngưỡng hẹp (Strict),99.9933,99.8579,100.0,99.8579,99.9289,10542,0,15
+06_da_doi_tuong_red,Đa đối tượng - Tách Đỏ,standard,Ngưỡng chuẩn,99.9933,99.8579,100.0,99.8579,99.9289,10542,0,15
+06_da_doi_tuong_red,Đa đối tượng - Tách Đỏ,wide,Ngưỡng rộng (Wide),99.9933,99.8579,100.0,99.8579,99.9289,10542,0,15
+06_da_doi_tuong_green,Đa đối tượng - Tách Xanh lá,strict,Ngưỡng hẹp (Strict),99.9946,99.918,100.0,99.918,99.959,14629,0,12
+06_da_doi_tuong_green,Đa đối tượng - Tách Xanh lá,standard,Ngưỡng chuẩn,99.9946,99.918,100.0,99.918,99.959,14629,0,12
+06_da_doi_tuong_green,Đa đối tượng - Tách Xanh lá,wide,Ngưỡng rộng (Wide),95.6045,59.7712,59.8005,99.918,74.821,14629,9834,12
+06_da_doi_tuong_blue,Đa đối tượng - Tách Xanh dương,strict,Ngưỡng hẹp (Strict),99.9946,99.9126,100.0,99.9126,99.9563,13724,0,12
+06_da_doi_tuong_blue,Đa đối tượng - Tách Xanh dương,standard,Ngưỡng chuẩn,99.9946,99.9126,100.0,99.9126,99.9563,13724,0,12
+06_da_doi_tuong_blue,Đa đối tượng - Tách Xanh dương,wide,Ngưỡng rộng (Wide),99.9946,99.9126,100.0,99.9126,99.9563,13724,0,12
+06_da_doi_tuong_yellow,Đa đối tượng - Tách Vàng,strict,Ngưỡng hẹp (Strict),99.9951,99.8883,100.0,99.8883,99.9441,9834,0,11
+06_da_doi_tuong_yellow,Đa đối tượng - Tách Vàng,standard,Ngưỡng chuẩn,99.9951,99.8883,100.0,99.8883,99.9441,9834,0,11
+06_da_doi_tuong_yellow,Đa đối tượng - Tách Vàng,wide,Ngưỡng rộng (Wide),99.9951,99.8883,100.0,99.8883,99.9441,9834,0,11

@@ -51,6 +51,17 @@ class PipelineResult:
     elapsed_ms: float = 0.0
 
 
+def _prepare_working_image(
+    rgb_img: np.ndarray, noise_type: str = "none", noise_level: float = 0.02
+) -> np.ndarray:
+    """Áp dụng nhiễu thử nghiệm (nếu được bật) lên ảnh đầu vào."""
+    if noise_type == "salt_pepper":
+        return add_salt_pepper_noise(rgb_img, density=noise_level, seed=42)
+    if noise_type == "gaussian":
+        return add_gaussian_noise(rgb_img, sigma=noise_level, seed=42)
+    return rgb_img
+
+
 def run_hsv_pipeline(
     rgb_img: np.ndarray,
     params: PipelineParams,
@@ -60,11 +71,7 @@ def run_hsv_pipeline(
     t0 = time.perf_counter()
 
     # Bước 1: Tạo nhiễu thử nghiệm (nếu có yêu cầu đánh giá khả năng chống nhiễu)
-    working_rgb = rgb_img
-    if params.noise_type == "salt_pepper":
-        working_rgb = add_salt_pepper_noise(rgb_img, density=params.noise_level, seed=42)
-    elif params.noise_type == "gaussian":
-        working_rgb = add_gaussian_noise(rgb_img, sigma=params.noise_level, seed=42)
+    working_rgb = _prepare_working_image(rgb_img, params.noise_type, params.noise_level)
 
     # Bước 2: Chuyển đổi RGB -> HSV bằng thuật toán tự cài đặt
     hsv_img = rgb_to_hsv_manual(working_rgb)
@@ -150,3 +157,61 @@ def compare_threshold_variants(
         comparison[key] = (cfg, res)
 
     return comparison
+
+
+def run_multi_color_pipeline(
+    rgb_img: np.ndarray,
+    variant: str = "standard",
+    gt_mask: Optional[np.ndarray] = None,
+    median_ksize: int = 5,
+    morph_op: str = "open_close",
+    morph_ksize: int = 5,
+    morph_shape: str = "ellipse",
+    min_area: int = 150,
+    noise_type: str = "none",
+    noise_level: float = 0.02,
+    color_keys: Tuple[str, ...] = ("red", "green", "blue", "yellow"),
+) -> PipelineResult:
+    """Tách đồng thời nhiều nhóm màu mục tiêu (Đỏ, Xanh lá, Xanh dương, Vàng) trên cùng ảnh."""
+    t0 = time.perf_counter()
+    working_rgb = _prepare_working_image(rgb_img, noise_type, noise_level)
+    hsv_img = rgb_to_hsv_manual(working_rgb)
+
+    h_img, w_img = working_rgb.shape[:2]
+    raw_union = np.zeros((h_img, w_img), dtype=np.uint8)
+    median_union = np.zeros((h_img, w_img), dtype=np.uint8)
+    morph_union = np.zeros((h_img, w_img), dtype=np.uint8)
+
+    for c_key in color_keys:
+        cfg = get_threshold_variants(c_key)[variant]
+        c_raw = create_hsv_mask_manual(
+            hsv_img, lower=cfg.lower, upper=cfg.upper, lower2=cfg.lower2, upper2=cfg.upper2
+        )
+        c_med = median_filter_manual(c_raw, ksize=median_ksize) if median_ksize > 1 else c_raw.copy()
+        c_morph = clean_mask_morphology(
+            c_med, operation=morph_op, ksize=morph_ksize, shape=morph_shape, iterations=1
+        )
+        raw_union = np.maximum(raw_union, c_raw)
+        median_union = np.maximum(median_union, c_med)
+        morph_union = np.maximum(morph_union, c_morph)
+
+    final_mask, segmented_rgb, annotated_rgb, objects = detect_and_recognize_objects(
+        working_rgb, hsv_img, morph_union, min_area=min_area
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    return PipelineResult(
+        input_rgb=working_rgb,
+        hsv_img=hsv_img,
+        raw_mask=raw_union,
+        median_mask=median_union,
+        morph_mask=morph_union,
+        final_mask=final_mask,
+        segmented_rgb=segmented_rgb,
+        annotated_rgb=annotated_rgb,
+        objects=objects,
+        metrics_raw=evaluate_segmentation(raw_union, gt_mask) if gt_mask is not None else None,
+        metrics_median=evaluate_segmentation(median_union, gt_mask) if gt_mask is not None else None,
+        metrics_final=evaluate_segmentation(final_mask, gt_mask) if gt_mask is not None else None,
+        elapsed_ms=round(elapsed_ms, 2),
+    )

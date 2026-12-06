@@ -8,23 +8,36 @@ from typing import Dict, Optional
 import numpy as np
 from PIL import Image, ImageTk
 
-from modules.color_presets import STANDARD_PRESETS, get_threshold_variants
+from modules.color_presets import STANDARD_PRESETS, classify_hsv_color_name, get_threshold_variants
+from modules.color_space import rgb_to_hsv_manual
 from modules.image_io import load_image_rgb, load_mask, save_image_rgb
 from modules.pipeline import (
     PipelineParams,
     PipelineResult,
     compare_threshold_variants,
     run_hsv_pipeline,
+    run_multi_color_pipeline,
 )
 
 
 COLOR_LABELS_VI = {
-    "red": "Màu Đỏ (Red)",
-    "green": "Màu Xanh lá (Green)",
-    "blue": "Màu Xanh dương (Blue)",
-    "yellow": "Màu Vàng (Yellow)",
-    "orange": "Màu Cam (Orange)",
+    "red": "Đỏ (Red)",
+    "green": "Xanh lá (Green)",
+    "blue": "Xanh dương (Blue)",
+    "yellow": "Vàng (Yellow)",
+    "orange": "Cam (Orange)",
+    "all": "Đa màu (4 màu cơ bản)",
+    "custom": "Tùy chỉnh (Chấm màu trên ảnh)",
 }
+
+BUILTIN_SAMPLES = [
+    ("01_bien_bao_do.png", "Mẫu 01: Biển báo đỏ", "red"),
+    ("02_qua_tao_do.png", "Mẫu 02: Quả táo đỏ trên nền gỗ", "red"),
+    ("03_la_cay_xanh.png", "Mẫu 03: Lá cây xanh ngoài trời", "green"),
+    ("04_bien_chi_dan_xanh_duong.png", "Mẫu 04: Biển chỉ dẫn xanh dương", "blue"),
+    ("05_bong_vang_nhieu.png", "Mẫu 05: Bóng vàng nhiễu muối tiêu", "yellow"),
+    ("06_da_doi_tuong_mau.png", "Mẫu 06: Cảnh đa đối tượng 4 màu", "all"),
+]
 
 MORPH_LABELS_VI = {
     "open_close": "Mở + Đóng (Opening -> Closing)",
@@ -51,13 +64,34 @@ class HSVSegmentationApp:
         self.current_img_path: str = ""
         self.last_result: Optional[PipelineResult] = None
         self._photo_refs: Dict[str, ImageTk.PhotoImage] = {}
+        self._input_orig_size = (1, 1)
+        self._input_display_size = (1, 1)
+        self._updating_ui = False
+        self._sample_catalog = self._discover_samples()
 
         self._init_variables()
         self._build_ui()
         self._load_default_sample()
 
+    def _discover_samples(self):
+        img_dir = os.path.join(self.base_dir, "dataset", "images")
+        samples = []
+        known_files = set()
+        for fname, label, default_c in BUILTIN_SAMPLES:
+            fpath = os.path.join(img_dir, fname)
+            if os.path.isfile(fpath):
+                samples.append((label, fpath, default_c))
+                known_files.add(fname)
+        if os.path.isdir(img_dir):
+            for fname in sorted(os.listdir(img_dir)):
+                if fname.lower().endswith((".png", ".jpg", ".jpeg", ".bmp")) and fname not in known_files:
+                    samples.append((f"Mẫu thêm: {fname}", os.path.join(img_dir, fname), "red"))
+        return samples
+
     def _init_variables(self) -> None:
+        self.var_sample_choice = tk.StringVar(value="")
         self.var_color = tk.StringVar(value="red")
+        self.var_color_display = tk.StringVar(value=COLOR_LABELS_VI["red"])
         self.var_variant = tk.StringVar(value="standard")
         self.var_h_min = tk.IntVar(value=0)
         self.var_h_max = tk.IntVar(value=12)
@@ -77,6 +111,9 @@ class HSVSegmentationApp:
         self.var_noise_type = tk.StringVar(value="none")
         self.var_noise_level = tk.DoubleVar(value=0.02)
 
+        self.var_sample_info = tk.StringVar(
+            value="Chấm màu: Bấm chuột lên Ảnh 1 để lấy mẫu HSV tự động."
+        )
         self.var_status = tk.StringVar(value="Sẵn sàng xử lý ảnh.")
 
     def _build_ui(self) -> None:
@@ -112,13 +149,23 @@ class HSVSegmentationApp:
         status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
     def _build_controls(self, parent: ttk.Frame) -> None:
-        # 1. Nạp ảnh & Nhãn tham chiếu
-        sec_io = ttk.LabelFrame(parent, text="1. Dữ liệu đầu vào", padding=6)
+        # 1. Nạp ảnh mẫu sẵn hoặc ảnh cá nhân & Nhãn tham chiếu
+        sec_io = ttk.LabelFrame(parent, text="1. Dữ liệu đầu vào (Ảnh mẫu / Ảnh riêng)", padding=6)
         sec_io.pack(fill=tk.X, pady=(0, 6))
+
+        sample_row = ttk.Frame(sec_io)
+        sample_row.pack(fill=tk.X, pady=(0, 4))
+        ttk.Label(sample_row, text="Ảnh mẫu sẵn:", width=12).pack(side=tk.LEFT)
+        sample_labels = [s[0] for s in self._sample_catalog]
+        cb_sample = ttk.Combobox(
+            sample_row, textvariable=self.var_sample_choice, values=sample_labels, state="readonly"
+        )
+        cb_sample.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        cb_sample.bind("<<ComboboxSelected>>", lambda e: self._on_select_builtin_sample())
 
         btn_row = ttk.Frame(sec_io)
         btn_row.pack(fill=tk.X, pady=2)
-        ttk.Button(btn_row, text="Mở ảnh...", command=self._on_open_image).pack(
+        ttk.Button(btn_row, text="Mở ảnh riêng...", command=self._on_open_image).pack(
             side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3)
         )
         ttk.Button(btn_row, text="Mở nhãn GT...", command=self._on_open_mask).pack(
@@ -136,12 +183,17 @@ class HSVSegmentationApp:
 
         r1 = ttk.Frame(sec_color)
         r1.pack(fill=tk.X, pady=2)
-        ttk.Label(r1, text="Màu mục tiêu:", width=13).pack(side=tk.LEFT)
+        ttk.Label(r1, text="Chế độ màu:", width=13).pack(side=tk.LEFT)
         cb_color = ttk.Combobox(
-            r1, textvariable=self.var_color, values=list(COLOR_LABELS_VI.keys()), state="readonly"
+            r1, textvariable=self.var_color_display, values=list(COLOR_LABELS_VI.values()), state="readonly"
         )
         cb_color.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        cb_color.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+        cb_color.bind("<<ComboboxSelected>>", lambda e: self._on_select_color_combo())
+
+        self.lbl_eyedropper = ttk.Label(
+            sec_color, textvariable=self.var_sample_info, wraplength=310, foreground="#1e7145"
+        )
+        self.lbl_eyedropper.pack(fill=tk.X, pady=(2, 3))
 
         r2 = ttk.Frame(sec_color)
         r2.pack(fill=tk.X, pady=2)
@@ -242,14 +294,18 @@ class HSVSegmentationApp:
 
         def _on_slide(val_str: str) -> None:
             v = int(float(val_str))
+            if self._updating_ui:
+                return
             var.set(v)
             val_lbl.configure(text=str(v))
+            if self.var_color.get() == "all":
+                self._set_color_mode("custom")
             self._run_processing()
 
         scale = ttk.Scale(row, from_=lo, to=hi, orient=tk.HORIZONTAL, command=_on_slide)
         scale.set(var.get())
         scale.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
-        # Lưu tham chiếu cập nhật lại thanh trượt khi chọn preset
+        # Lưu tham chiếu cập nhật lại thanh trượt khi chọn preset hoặc chấm màu
         var.trace_add("write", lambda *_: (scale.set(var.get()), val_lbl.configure(text=str(var.get()))))
 
     def _build_display_area(self, parent: ttk.Frame) -> None:
@@ -262,7 +318,7 @@ class HSVSegmentationApp:
             grid_frame.columnconfigure(c, weight=1)
 
         titles = [
-            ("input", "1. Ảnh đầu vào (RGB)"),
+            ("input", "1. Ảnh đầu vào (Bấm chuột để lấy mẫu HSV)"),
             ("raw", "2. Mặt nạ thô theo ngưỡng HSV"),
             ("median", "3. Sau Lọc trung vị (khử nhiễu)"),
             ("final", "4. Sau Hình thái học (làm sạch)"),
@@ -274,8 +330,15 @@ class HSVSegmentationApp:
             r, c = divmod(idx, 3)
             box = ttk.LabelFrame(grid_frame, text=title, padding=3)
             box.grid(row=r, column=c, sticky="nsew", padx=3, pady=3)
-            lbl = ttk.Label(box, anchor=tk.CENTER, background="#1e1e1e")
+            lbl = ttk.Label(
+                box,
+                anchor=tk.CENTER,
+                background="#1e1e1e",
+                cursor="crosshair" if key == "input" else "",
+            )
             lbl.pack(fill=tk.BOTH, expand=True)
+            if key == "input":
+                lbl.bind("<Button-1>", self._on_click_input_image)
             self.panel_labels[key] = lbl
 
         # Bảng thông tin kết quả & đánh giá phía dưới
@@ -284,61 +347,170 @@ class HSVSegmentationApp:
         self.txt_metrics = tk.Text(bottom_frame, height=7, font=("Consolas", 10), wrap=tk.WORD)
         self.txt_metrics.pack(fill=tk.X, expand=True)
 
-    def _load_default_sample(self) -> None:
-        sample_img = os.path.join(self.base_dir, "dataset", "images", "01_bien_bao_do.png")
-        sample_mask = os.path.join(self.base_dir, "dataset", "masks", "01_bien_bao_do_mask.png")
-        if os.path.isfile(sample_img):
-            self.current_img_path = sample_img
-            self.current_rgb = load_image_rgb(sample_img)
-            self.lbl_file.configure(text=f"Ảnh: {os.path.basename(sample_img)} ({self.current_rgb.shape[1]}x{self.current_rgb.shape[0]})")
-            if os.path.isfile(sample_mask):
-                self.current_gt_mask = load_mask(sample_mask)
-                self.lbl_gt.configure(text=f"Nhãn GT: {os.path.basename(sample_mask)}", foreground="#1e7145")
+    def _set_color_mode(self, color_key: str) -> None:
+        self.var_color.set(color_key)
+        self.var_color_display.set(COLOR_LABELS_VI.get(color_key, COLOR_LABELS_VI["custom"]))
+
+    def _on_select_color_combo(self) -> None:
+        selected_disp = self.var_color_display.get()
+        for k, v in COLOR_LABELS_VI.items():
+            if v == selected_disp:
+                self.var_color.set(k)
+                break
+        self._apply_preset()
+
+    def _load_image_and_auto_mask(self, img_path: str, color_key: Optional[str] = None) -> None:
+        self.current_img_path = img_path
+        self.current_rgb = load_image_rgb(img_path)
+        self.lbl_file.configure(
+            text=f"Ảnh: {os.path.basename(img_path)} ({self.current_rgb.shape[1]}x{self.current_rgb.shape[0]})"
+        )
+        stem = os.path.splitext(os.path.basename(img_path))[0]
+        masks_dir = os.path.join(self.base_dir, "dataset", "masks")
+        auto_mask = os.path.join(masks_dir, f"{stem}_mask.png")
+
+        if os.path.isfile(auto_mask):
+            self.current_gt_mask = load_mask(auto_mask)
+            self.lbl_gt.configure(text=f"Nhãn GT: {os.path.basename(auto_mask)}", foreground="#1e7145")
+        else:
+            # Kiểm tra bộ mặt nạ đa màu (ví dụ Ảnh 06)
+            multi_parts = []
+            for suffix in ("red", "green", "blue", "yellow"):
+                p_sub = os.path.join(masks_dir, f"{stem}_{suffix}_mask.png")
+                if os.path.isfile(p_sub):
+                    multi_parts.append(load_mask(p_sub))
+            if multi_parts:
+                union_gt = multi_parts[0].copy()
+                for m_part in multi_parts[1:]:
+                    union_gt = np.maximum(union_gt, m_part)
+                self.current_gt_mask = union_gt
+                self.lbl_gt.configure(text=f"Nhãn GT: Hợp nhất {len(multi_parts)} màu", foreground="#1e7145")
+            else:
+                self.current_gt_mask = None
+                self.lbl_gt.configure(text="Nhãn GT: Không bắt buộc (ảnh ngoài)", foreground="#555555")
+
+        if color_key:
+            self._set_color_mode(color_key)
             self._apply_preset()
+        else:
+            self._run_processing()
+
+    def _load_default_sample(self) -> None:
+        if self._sample_catalog:
+            label, fpath, default_c = self._sample_catalog[0]
+            self.var_sample_choice.set(label)
+            self._load_image_and_auto_mask(fpath, color_key=default_c)
+
+    def _on_select_builtin_sample(self) -> None:
+        chosen = self.var_sample_choice.get()
+        for label, fpath, default_c in self._sample_catalog:
+            if label == chosen:
+                try:
+                    self._load_image_and_auto_mask(fpath, color_key=default_c)
+                except Exception as exc:
+                    messagebox.showerror("Lỗi tải ảnh mẫu", str(exc))
+                break
 
     def _apply_preset(self) -> None:
         color_key = self.var_color.get()
+        if color_key in ("all", "custom"):
+            self._run_processing()
+            return
         variant_key = self.var_variant.get()
         cfg = get_threshold_variants(color_key)[variant_key]
-        self.var_h_min.set(cfg.lower[0])
-        self.var_s_min.set(cfg.lower[1])
-        self.var_v_min.set(cfg.lower[2])
-        self.var_h_max.set(cfg.upper[0])
-        self.var_s_max.set(cfg.upper[1])
-        self.var_v_max.set(cfg.upper[2])
-        if cfg.lower2 is not None and cfg.upper2 is not None:
-            self.var_use_h2.set(True)
-            self.var_h2_min.set(cfg.lower2[0])
-            self.var_h2_max.set(cfg.upper2[0])
-        else:
-            self.var_use_h2.set(False)
+        self._updating_ui = True
+        try:
+            self.var_h_min.set(cfg.lower[0])
+            self.var_s_min.set(cfg.lower[1])
+            self.var_v_min.set(cfg.lower[2])
+            self.var_h_max.set(cfg.upper[0])
+            self.var_s_max.set(cfg.upper[1])
+            self.var_v_max.set(cfg.upper[2])
+            if cfg.lower2 is not None and cfg.upper2 is not None:
+                self.var_use_h2.set(True)
+                self.var_h2_min.set(cfg.lower2[0])
+                self.var_h2_max.set(cfg.upper2[0])
+            else:
+                self.var_use_h2.set(False)
+        finally:
+            self._updating_ui = False
         self._run_processing()
 
     def _on_open_image(self) -> None:
-        init_dir = os.path.join(self.base_dir, "dataset", "images")
         path = filedialog.askopenfilename(
-            title="Chọn ảnh đầu vào",
-            initialdir=init_dir if os.path.isdir(init_dir) else self.base_dir,
+            title="Chọn ảnh từ máy tính",
+            initialdir=self.base_dir,
             filetypes=[("Ảnh", "*.png;*.jpg;*.jpeg;*.bmp"), ("Tất cả", "*.*")],
         )
         if not path:
             return
         try:
-            self.current_img_path = path
-            self.current_rgb = load_image_rgb(path)
-            self.lbl_file.configure(text=f"Ảnh: {os.path.basename(path)} ({self.current_rgb.shape[1]}x{self.current_rgb.shape[0]})")
-            # Tự động dò mask trùng tên nếu có
-            stem = os.path.splitext(os.path.basename(path))[0]
-            auto_mask = os.path.join(self.base_dir, "dataset", "masks", f"{stem}_mask.png")
-            if os.path.isfile(auto_mask):
-                self.current_gt_mask = load_mask(auto_mask)
-                self.lbl_gt.configure(text=f"Nhãn GT: {os.path.basename(auto_mask)}", foreground="#1e7145")
-            else:
-                self.current_gt_mask = None
-                self.lbl_gt.configure(text="Nhãn tham chiếu (GT): Chưa có", foreground="#555555")
-            self._run_processing()
+            self.var_sample_choice.set("(Ảnh riêng từ máy tính)")
+            self._load_image_and_auto_mask(path, color_key=None)
         except Exception as exc:
             messagebox.showerror("Lỗi mở ảnh", str(exc))
+
+    def _on_click_input_image(self, event: tk.Event) -> None:
+        if self.current_rgb is None:
+            return
+        lbl = self.panel_labels["input"]
+        tw, th = self._input_display_size
+        ow, oh = self._input_orig_size
+        if tw <= 0 or th <= 0:
+            return
+        ox = max(0, (lbl.winfo_width() - tw) // 2)
+        oy = max(0, (lbl.winfo_height() - th) // 2)
+        rx, ry = event.x - ox, event.y - oy
+        if rx < 0 or ry < 0 or rx >= tw or ry >= th:
+            return
+
+        px = min(ow - 1, max(0, int(rx * ow / tw)))
+        py = min(oh - 1, max(0, int(ry * oh / th)))
+
+        # Lấy trung vị vùng 3x3 quanh điểm bấm để tránh nhiễu 1 pixel
+        x0, x1 = max(0, px - 1), min(ow, px + 2)
+        y0, y1 = max(0, py - 1), min(oh, py + 2)
+        patch = self.current_rgb[y0:y1, x0:x1]
+        med_rgb = np.median(patch.reshape(-1, 3), axis=0).astype(np.uint8).reshape(1, 1, 3)
+        med_hsv = rgb_to_hsv_manual(med_rgb)[0, 0]
+        h0, s0, v0 = int(med_hsv[0]), int(med_hsv[1]), int(med_hsv[2])
+        r0, g0, b0 = int(med_rgb[0, 0, 0]), int(med_rgb[0, 0, 1]), int(med_rgb[0, 0, 2])
+        color_name = classify_hsv_color_name(h0, s0, v0)
+
+        h_tol = 12
+        s_min = max(40, s0 - 65)
+        v_min = max(35, v0 - 75)
+
+        self._updating_ui = True
+        try:
+            self._set_color_mode("custom")
+            self.var_s_min.set(s_min)
+            self.var_s_max.set(255)
+            self.var_v_min.set(v_min)
+            self.var_v_max.set(255)
+            if h0 - h_tol < 0:
+                self.var_h_min.set(0)
+                self.var_h_max.set(h0 + h_tol)
+                self.var_use_h2.set(True)
+                self.var_h2_min.set(180 + (h0 - h_tol))
+                self.var_h2_max.set(179)
+            elif h0 + h_tol > 179:
+                self.var_h_min.set(0)
+                self.var_h_max.set((h0 + h_tol) - 180)
+                self.var_use_h2.set(True)
+                self.var_h2_min.set(h0 - h_tol)
+                self.var_h2_max.set(179)
+            else:
+                self.var_h_min.set(h0 - h_tol)
+                self.var_h_max.set(h0 + h_tol)
+                self.var_use_h2.set(False)
+        finally:
+            self._updating_ui = False
+
+        self.var_sample_info.set(
+            f"Điểm ({px},{py}): RGB=({r0},{g0},{b0}), HSV=({h0},{s0},{v0}) → {color_name}"
+        )
+        self._run_processing()
 
     def _on_open_mask(self) -> None:
         init_dir = os.path.join(self.base_dir, "dataset", "masks")
@@ -380,12 +552,28 @@ class HSVSegmentationApp:
     def _run_processing(self) -> None:
         if self.current_rgb is None:
             return
-        params = self._collect_params()
         gt = self.current_gt_mask
         if gt is not None and gt.shape[:2] != self.current_rgb.shape[:2]:
             gt = None
 
-        res = run_hsv_pipeline(self.current_rgb, params, gt_mask=gt)
+        if self.var_color.get() == "all":
+            noise_t = self.var_noise_type.get()
+            noise_lvl = 0.02 if noise_t == "salt_pepper" else (15.0 if noise_t == "gaussian" else 0.0)
+            res = run_multi_color_pipeline(
+                self.current_rgb,
+                variant=self.var_variant.get(),
+                gt_mask=gt,
+                median_ksize=self.var_median_k.get(),
+                morph_op=self.var_morph_op.get(),
+                morph_ksize=self.var_morph_k.get(),
+                morph_shape=self.var_morph_shape.get(),
+                min_area=self.var_min_area.get(),
+                noise_type=noise_t,
+                noise_level=noise_lvl,
+            )
+        else:
+            params = self._collect_params()
+            res = run_hsv_pipeline(self.current_rgb, params, gt_mask=gt)
         self.last_result = res
 
         self._render_image("input", res.input_rgb)
@@ -402,7 +590,11 @@ class HSVSegmentationApp:
 
     def _render_image(self, key: str, arr: np.ndarray) -> None:
         pil = Image.fromarray(arr)
+        orig_size = pil.size
         pil.thumbnail((320, 240), Image.Resampling.LANCZOS)
+        if key == "input":
+            self._input_orig_size = orig_size
+            self._input_display_size = pil.size
         tk_img = ImageTk.PhotoImage(pil)
         self._photo_refs[key] = tk_img
         self.panel_labels[key].configure(image=tk_img)
@@ -446,6 +638,8 @@ class HSVSegmentationApp:
         if self.current_rgb is None:
             return
         color_key = self.var_color.get()
+        if color_key in ("all", "custom"):
+            color_key = "red"
         comp = compare_threshold_variants(
             self.current_rgb,
             color_key=color_key,

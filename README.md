@@ -12,6 +12,7 @@ Bài tập lớn môn **Xử lý ảnh và thị giác máy tính (IT3243)** –
 3. `median_filter_manual` (`modules/filters.py`): Bộ lọc trung vị 2D cửa sổ trượt `k x k` khử nhiễu muối tiêu trên mặt nạ nhị phân.
 4. `erode_manual`, `dilate_manual`, `opening_manual`, `closing_manual` (`modules/morphology.py`): Các phép toán hình thái học nhị phân Co, Giãn, Mở, Đóng với phần tử cấu trúc hình tròn/vuông/chữ thập.
 5. `circular_mean_hue` & `evaluate_segmentation` (`modules/object_detector.py`, `modules/metrics.py`): Nhận biết màu chủ đạo bằng trung bình vòng tròn góc Hue và tính các chỉ số `Pixel Accuracy`, `IoU`, `Precision`, `Recall`, `Dice (F1)` so với nhãn tham chiếu.
+6. Giao diện tương tác Tkinter (`ui/app.py`): Tích hợp sẵn bộ **6 ảnh mẫu thực nghiệm**, hỗ trợ **mở ảnh riêng từ máy tính**, **bấm chuột trực tiếp lên ảnh gốc để lấy mẫu ngưỡng HSV (Eyedropper)**, chế độ **tách đa màu (4 màu cơ bản)** và cửa sổ so sánh 3 mức ngưỡng.
 
 ## Hướng dẫn chạy
 ```bash

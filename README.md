@@ -15,6 +15,7 @@ Bài tập lớn môn **Xử lý ảnh và thị giác máy tính (IT3243)** –
 6. Giao diện tương tác Tkinter (`ui/app.py`): Tích hợp sẵn bộ **6 ảnh mẫu thực nghiệm**, hỗ trợ **mở ảnh riêng từ máy tính**, **bấm chuột trực tiếp lên ảnh gốc để lấy mẫu ngưỡng HSV (Eyedropper)**, chế độ **tách đa màu (4 màu cơ bản)** và cửa sổ so sánh 3 mức ngưỡng.
 
 ## Hướng dẫn chạy
+Nhấp đúp tệp `run.bat` trên Windows để mở nhanh ứng dụng, hoặc chạy từ dòng lệnh:
 ```bash
 pip install -r requirements.txt
 python scripts/verify_algorithms.py
